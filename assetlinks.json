@@ -3,6 +3,6 @@
       "target": {
         "namespace": "android_app",
         "package_name": "app.vercel.rtcr_application_mobile.twa",
-        "sha256_cert_fingerprints": ["64:1E:2C:14:42:16:8D:99:4F:AD:26:B6:79:6E:F4:53:B5:CD:65:8D:39:63:09:9D:4E:F4:38:85:F1:F8:B8:F9"]
+        "sha256_cert_fingerprints": ["BD:D3:40:ED:EC:08:B6:24:4D:FB:3C:42:82:9F:FE:E5:D3:5E:92:8A:B3:ED:5F:47:39:1E:97:7C:B3:F1:76:1C"]
       }
     }]
