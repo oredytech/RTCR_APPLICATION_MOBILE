@@ -1,8 +1,11 @@
-[{
-      "relation": ["delegate_permission/common.handle_all_urls"],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "app.vercel.rtcr_application_mobile.twa",
-        "sha256_cert_fingerprints": ["BD:D3:40:ED:EC:08:B6:24:4D:FB:3C:42:82:9F:FE:E5:D3:5E:92:8A:B3:ED:5F:47:39:1E:97:7C:B3:F1:76:1C"]
-      }
-    }]
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.rtcr_application_mobile.twa",
+      "sha256_cert_fingerprints":
+        ["33:BB:07:CC:09:F2:ED:48:71:4B:67:B9:28:A6:D1:41:2B:54:3E:DF:CD:01:5A:29:35:86:8D:C5:E7:01:56:85"]
+    }
+  }
+]
