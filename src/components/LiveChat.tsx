@@ -333,18 +333,34 @@ export function LiveChat() {
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="relative z-10 flex items-center gap-2">
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
               placeholder="Écrire un message..."
               maxLength={500}
+              enterKeyHint="send"
               className="flex-1 rounded-full border border-slate-200 px-3 sm:px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-primary"
             />
-            <button type="submit" className="ml-1 rounded-full bg-primary p-2 sm:p-3 text-white shadow-md">
-              <Icon name="send" filled />
+            <button
+              type="button"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => void send()}
+              disabled={sending || !text.trim()}
+              aria-label="Envoyer le message"
+              className="relative z-10 ml-1 touch-manipulation rounded-full bg-primary p-2 text-white shadow-md transition disabled:opacity-50 sm:p-3"
+            >
+              <Icon name={sending ? "hourglass_empty" : "send"} filled />
             </button>
           </div>
+          {sendError && <div className="mt-2 text-[11px] font-semibold text-red-600">{sendError}</div>}
+
           <div className="mt-2 text-[11px] sm:text-xs text-slate-400">Ton nom sera utilisé pour t'identifier dans la conversation.</div>
         </form>
       </div>
