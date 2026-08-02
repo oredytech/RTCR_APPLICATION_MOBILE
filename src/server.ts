@@ -44,27 +44,34 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
-const CHAT_STATE_KEY = "__rtcr_livechat_state_v1";
-
 type Msg = { id: string; name: string; text: string; ts: number; authorId?: string; senderIp?: string };
 
-interface ChatState {
-  messages: Msg[];
-}
+type ChatRow = {
+  id: string;
+  name: string;
+  text: string;
+  author_id: string | null;
+  sender_ip: string | null;
+  created_at: string;
+};
 
-const chatState = ((globalThis as unknown) as Record<string, unknown>)[CHAT_STATE_KEY] as ChatState | undefined;
-if (!chatState) {
-  ((globalThis as unknown) as Record<string, unknown>)[CHAT_STATE_KEY] = { messages: [] };
-}
-
-const getChatState = () => ((globalThis as unknown) as Record<string, unknown>)[CHAT_STATE_KEY] as ChatState;
-const TTL = 24 * 60 * 60 * 1000;
+const TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_MESSAGES = 250;
 
-function cleanupChat() {
-  const cutoff = Date.now() - TTL;
-  const state = getChatState();
-  state.messages = state.messages.filter((msg) => msg.ts > cutoff).slice(-MAX_MESSAGES);
+function toMsg(row: ChatRow): Msg {
+  return {
+    id: row.id,
+    name: row.name,
+    text: row.text,
+    ts: new Date(row.created_at).getTime(),
+    authorId: row.author_id ?? undefined,
+    senderIp: row.sender_ip ?? undefined,
+  };
+}
+
+async function getDb() {
+  const { supabaseAdmin } = await import("./integrations/supabase/client.server");
+  return supabaseAdmin;
 }
 
 function getClientIp(request: Request): string {
@@ -75,20 +82,43 @@ function getClientIp(request: Request): string {
   return ip ?? "unknown";
 }
 
+function jsonResponse(body: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", ...extraHeaders },
+  });
+}
+
 async function handleChatRequest(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
   if (url.pathname !== "/api/chat") {
     return null;
   }
 
-  cleanupChat();
+  const db = await getDb();
+  const cutoff = new Date(Date.now() - TTL_MS).toISOString();
+  // Filet de sécurité : les messages de plus de 24h ne sont jamais renvoyés
+  // (une tâche planifiée les supprime aussi en base toutes les 15 minutes).
+  await db.from("chat_messages").delete().lt("created_at", cutoff);
+
   if (request.method === "GET") {
-    return new Response(JSON.stringify({ messages: getChatState().messages, viewerIp: getClientIp(request) }), {
-      headers: {
-        "content-type": "application/json; charset=utf-8",
-        "cache-control": "no-store, max-age=0",
-      },
-    });
+    const { data, error } = await db
+      .from("chat_messages")
+      .select("id, name, text, author_id, sender_ip, created_at")
+      .gte("created_at", cutoff)
+      .order("created_at", { ascending: true })
+      .limit(MAX_MESSAGES);
+
+    if (error) {
+      console.error(error);
+      return jsonResponse({ error: "Chargement impossible" }, 500);
+    }
+
+    return jsonResponse(
+      { messages: ((data ?? []) as ChatRow[]).map(toMsg), viewerIp: getClientIp(request) },
+      200,
+      { "cache-control": "no-store, max-age=0" },
+    );
   }
 
   if (request.method === "POST") {
@@ -99,121 +129,101 @@ async function handleChatRequest(request: Request): Promise<Response | null> {
       !payload.text.trim() ||
       typeof payload.name !== "string"
     ) {
-      return new Response(JSON.stringify({ error: "Payload invalide" }), {
-        status: 400,
-        headers: { "content-type": "application/json; charset=utf-8" },
-      });
+      return jsonResponse({ error: "Payload invalide" }, 400);
     }
 
     const name = payload.name.trim().slice(0, 24) || "Anonyme";
     const text = payload.text.trim().slice(0, 500);
+    const authorId =
+      typeof payload.authorId === "string" && payload.authorId.trim() ? payload.authorId.trim() : crypto.randomUUID();
 
-    const authorId = typeof payload.authorId === "string" && payload.authorId.trim() ? payload.authorId.trim() : crypto.randomUUID();
-    const msg: Msg = {
-      id: crypto.randomUUID(),
-      name,
-      text,
-      ts: Date.now(),
-      authorId,
-      senderIp: getClientIp(request),
-    };
+    const { data, error } = await db
+      .from("chat_messages")
+      .insert({ name, text, author_id: authorId, sender_ip: getClientIp(request) })
+      .select("id, name, text, author_id, sender_ip, created_at")
+      .single();
 
-    const state = getChatState();
-    state.messages = [...state.messages, msg].slice(-MAX_MESSAGES);
-    cleanupChat();
+    if (error || !data) {
+      console.error(error);
+      return jsonResponse({ error: "Envoi impossible" }, 500);
+    }
 
-    return new Response(JSON.stringify(msg), {
-      status: 201,
-      headers: { "content-type": "application/json; charset=utf-8" },
-    });
+    return jsonResponse(toMsg(data as ChatRow), 201);
   }
 
   if (request.method === "PUT") {
     const payload = await request.json().catch(() => null);
     if (!payload || typeof payload.id !== "string" || typeof payload.text !== "string") {
-      return new Response(JSON.stringify({ error: "Payload invalide" }), {
-        status: 400,
-        headers: { "content-type": "application/json; charset=utf-8" },
-      });
+      return jsonResponse({ error: "Payload invalide" }, 400);
     }
 
-    const state = getChatState();
-    const index = state.messages.findIndex((message) => message.id === payload.id);
-    if (index === -1) {
-      return new Response(JSON.stringify({ error: "Message introuvable" }), {
-        status: 404,
-        headers: { "content-type": "application/json; charset=utf-8" },
-      });
+    const { data: existing } = await db
+      .from("chat_messages")
+      .select("id, name, text, author_id, sender_ip, created_at")
+      .eq("id", payload.id)
+      .maybeSingle();
+
+    if (!existing) {
+      return jsonResponse({ error: "Message introuvable" }, 404);
     }
 
+    const row = existing as ChatRow;
     const payloadAuthorId = typeof payload.authorId === "string" ? payload.authorId.trim() : undefined;
-    const message = state.messages[index];
-    if (message.authorId) {
-      if (!payloadAuthorId || message.authorId !== payloadAuthorId) {
-        return new Response(JSON.stringify({ error: "Non autorisé" }), {
-          status: 403,
-          headers: { "content-type": "application/json; charset=utf-8" },
-        });
+    if (row.author_id) {
+      if (!payloadAuthorId || row.author_id !== payloadAuthorId) {
+        return jsonResponse({ error: "Non autorisé" }, 403);
       }
-    } else {
-      const senderIp = getClientIp(request);
-      if (message.senderIp !== senderIp) {
-        return new Response(JSON.stringify({ error: "Non autorisé" }), {
-          status: 403,
-          headers: { "content-type": "application/json; charset=utf-8" },
-        });
-      }
+    } else if (row.sender_ip !== getClientIp(request)) {
+      return jsonResponse({ error: "Non autorisé" }, 403);
     }
 
-    state.messages[index] = {
-      ...message,
-      text: payload.text.trim().slice(0, 500),
-    };
-    cleanupChat();
+    const { data, error } = await db
+      .from("chat_messages")
+      .update({ text: payload.text.trim().slice(0, 500) })
+      .eq("id", payload.id)
+      .select("id, name, text, author_id, sender_ip, created_at")
+      .single();
 
-    return new Response(JSON.stringify(state.messages[index]), {
-      headers: { "content-type": "application/json; charset=utf-8" },
-    });
+    if (error || !data) {
+      console.error(error);
+      return jsonResponse({ error: "Modification impossible" }, 500);
+    }
+
+    return jsonResponse(toMsg(data as ChatRow));
   }
 
   if (request.method === "DELETE") {
     const payload = await request.json().catch(() => null);
     if (!payload || typeof payload.id !== "string") {
-      return new Response(JSON.stringify({ error: "Payload invalide" }), {
-        status: 400,
-        headers: { "content-type": "application/json; charset=utf-8" },
-      });
+      return jsonResponse({ error: "Payload invalide" }, 400);
     }
 
-    const state = getChatState();
-    const index = state.messages.findIndex((message) => message.id === payload.id);
-    if (index === -1) {
-      return new Response(JSON.stringify({ error: "Message introuvable" }), {
-        status: 404,
-        headers: { "content-type": "application/json; charset=utf-8" },
-      });
+    const { data: existing } = await db
+      .from("chat_messages")
+      .select("id, name, text, author_id, sender_ip, created_at")
+      .eq("id", payload.id)
+      .maybeSingle();
+
+    if (!existing) {
+      return jsonResponse({ error: "Message introuvable" }, 404);
     }
 
+    const row = existing as ChatRow;
     const payloadAuthorId = typeof payload.authorId === "string" ? payload.authorId.trim() : undefined;
-    if (!state.messages[index].authorId || !payloadAuthorId || state.messages[index].authorId !== payloadAuthorId) {
-      return new Response(JSON.stringify({ error: "Non autorisé" }), {
-        status: 403,
-        headers: { "content-type": "application/json; charset=utf-8" },
-      });
+    if (!row.author_id || !payloadAuthorId || row.author_id !== payloadAuthorId) {
+      return jsonResponse({ error: "Non autorisé" }, 403);
     }
 
-    const [removed] = state.messages.splice(index, 1);
-    cleanupChat();
+    const { error } = await db.from("chat_messages").delete().eq("id", payload.id);
+    if (error) {
+      console.error(error);
+      return jsonResponse({ error: "Suppression impossible" }, 500);
+    }
 
-    return new Response(JSON.stringify(removed), {
-      headers: { "content-type": "application/json; charset=utf-8" },
-    });
+    return jsonResponse(toMsg(row));
   }
 
-  return new Response(JSON.stringify({ error: "Méthode non autorisée" }), {
-    status: 405,
-    headers: { "content-type": "application/json; charset=utf-8", Allow: "GET, POST, PUT, DELETE" },
-  });
+  return jsonResponse({ error: "Méthode non autorisée" }, 405, { Allow: "GET, POST, PUT, DELETE" });
 }
 
 export default {
