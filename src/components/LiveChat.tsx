@@ -39,9 +39,30 @@ function getBubbleStyle(isMine: boolean) {
   };
 }
 
+type MsgStatus = "pending" | "sent" | "delivered" | "read";
+
+function StatusTicks({ status }: { status: MsgStatus }) {
+  if (status === "pending") {
+    return <Icon name="schedule" className="text-[13px] text-slate-400" aria-label="Envoi en cours" />;
+  }
+  if (status === "sent") {
+    return <Icon name="check" className="text-[13px] text-slate-400" aria-label="Envoyé" />;
+  }
+  return (
+    <Icon
+      name="done_all"
+      className={`text-[13px] ${status === "read" ? "text-sky-500" : "text-slate-400"}`}
+      aria-label={status === "read" ? "Lu" : "Livré"}
+    />
+  );
+}
+
 export function LiveChat() {
   const { playing, loading, toggle } = useRadio();
   const [messages, setMessages] = useState<Msg[]>([]);
+  const [pending, setPending] = useState<Msg[]>([]);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
   const [name, setName] = useState("");
   const [text, setText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -85,6 +106,7 @@ export function LiveChat() {
         }
         lastSeenRef.current = latest;
         setMessages(nextMessages);
+        setPending((prev) => prev.filter((p) => !nextMessages.some((m) => m.id === p.id)));
       }
     };
 
@@ -103,13 +125,21 @@ export function LiveChat() {
     if (isNearBottom) {
       el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     }
-  }, [messages.length]);
+  }, [messages.length, pending.length]);
 
-  async function send(e: FormEvent) {
-    e.preventDefault();
+  async function send(e?: FormEvent) {
+    e?.preventDefault();
+    if (sending) return;
     const t = text.trim();
     const n = (name.trim() || "Anonyme").slice(0, 24);
     if (!t) return;
+
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: Msg = { id: tempId, name: n, text: t.slice(0, 500), ts: Date.now(), authorId: currentAuthorId || undefined };
+    setPending((prev) => [...prev, optimistic]);
+    setText("");
+    setSendError("");
+    setSending(true);
 
     const payload: Record<string, unknown> = {
       name: n,
@@ -119,22 +149,36 @@ export function LiveChat() {
       payload.authorId = currentAuthorId;
     }
 
-    const res = await fetch(API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    try {
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
 
-    if (!res.ok) return;
-    const msg = (await res.json()) as Msg;
-    setMessages((prev) => [...prev, msg].slice(-MAX));
-    window.localStorage.setItem(NAME_KEY, n);
-    if (msg.authorId) {
-      window.localStorage.setItem("rtcr.livechat.author.v1", msg.authorId);
-      setCurrentAuthorId(msg.authorId);
+      if (!res.ok) {
+        setPending((prev) => prev.filter((p) => p.id !== tempId));
+        setText(t);
+        setSendError("Envoi impossible. Réessayez.");
+        return;
+      }
+      const msg = (await res.json()) as Msg;
+      setPending((prev) => prev.filter((p) => p.id !== tempId));
+      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg].slice(-MAX)));
+      window.localStorage.setItem(NAME_KEY, n);
+      if (msg.authorId) {
+        window.localStorage.setItem("rtcr.livechat.author.v1", msg.authorId);
+        setCurrentAuthorId(msg.authorId);
+      }
+    } catch {
+      setPending((prev) => prev.filter((p) => p.id !== tempId));
+      setText(t);
+      setSendError("Connexion indisponible. Réessayez.");
+    } finally {
+      setSending(false);
     }
-    setText("");
   }
+
 
   async function saveEdit() {
     const value = editValue.trim();
@@ -169,6 +213,18 @@ export function LiveChat() {
     setMessages((prev) => prev.filter((m) => m.id !== removed.id).slice(-MAX));
   }
 
+  const allMessages: Msg[] = [...messages, ...pending];
+  const lastOtherTs = messages.reduce(
+    (acc, m) => (m.authorId && m.authorId !== currentAuthorId && m.ts > acc ? m.ts : acc),
+    0,
+  );
+
+  function statusOf(m: Msg): MsgStatus {
+    if (m.id.startsWith("temp-")) return "pending";
+    return lastOtherTs > m.ts ? "read" : "delivered";
+  }
+
+
   return (
     <section className="flex h-full w-full items-center justify-center bg-gray-100 p-2 sm:p-4">
       <div className="w-full max-w-full sm:max-w-3xl h-[90vh] sm:h-[80vh] md:h-[80vh] flex flex-col bg-white rounded-2xl shadow-xl overflow-hidden">
@@ -192,15 +248,17 @@ export function LiveChat() {
 
         {/* Messages */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 sm:p-4 bg-gradient-to-b from-white to-gray-50">
-          {messages.length === 0 ? (
+          {allMessages.length === 0 ? (
             <div className="h-full flex items-center justify-center text-slate-500">Aucun message pour le moment — participez à la conversation !</div>
           ) : (
             <div className="space-y-4">
-              {messages.map((m, idx) => {
-                const prev = messages[idx - 1];
-                const isMine = !!m.authorId && m.authorId === currentAuthorId;
+              {allMessages.map((m, idx) => {
+                const prev = allMessages[idx - 1];
+                const isMine = m.id.startsWith("temp-") || (!!m.authorId && m.authorId === currentAuthorId);
+                const status = statusOf(m);
                 const showAvatar = !isMine && (!prev || prev.authorId !== m.authorId);
                 const initials = (m.name || "?").split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase();
+
 
                 return (
                   <div key={m.id} className={`w-full flex items-end ${isMine ? 'justify-start' : 'justify-end'}`}>
@@ -229,15 +287,19 @@ export function LiveChat() {
                                 <div className="text-sm sm:text-base">{m.text}</div>
                               </div>
 
-                              <div className={`mt-1 flex items-center justify-between gap-2 text-[10px] sm:text-[11px] ${isMine ? 'text-slate-400' : 'text-slate-400'}`}>
-                                <span className={`${isMine ? 'text-left' : 'text-right'}`}>{new Date(m.ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
-                                {isMine && (
+                              <div className={`mt-1 flex items-center justify-between gap-2 text-[10px] sm:text-[11px] text-slate-400`}>
+                                <span className="flex items-center gap-1">
+                                  <span>{new Date(m.ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
+                                  {isMine && <StatusTicks status={status} />}
+                                </span>
+                                {isMine && status !== "pending" && (
                                   <div className="flex gap-2">
                                     <button type="button" onClick={() => { setEditingId(m.id); setEditValue(m.text); }} className="text-[11px] font-semibold text-on-surface-variant">Modifier</button>
                                     <button type="button" onClick={() => void deleteMessage(m.id)} className="text-[11px] font-semibold text-red-600">Supprimer</button>
                                   </div>
                                 )}
                               </div>
+
                             </>
                           )}
                         </div>
@@ -271,18 +333,33 @@ export function LiveChat() {
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="relative z-10 flex items-center gap-2">
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
               placeholder="Écrire un message..."
               maxLength={500}
+              enterKeyHint="send"
               className="flex-1 rounded-full border border-slate-200 px-3 sm:px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-primary"
             />
-            <button type="submit" className="ml-1 rounded-full bg-primary p-2 sm:p-3 text-white shadow-md">
-              <Icon name="send" filled />
+            <button
+              type="button"
+              onClick={() => void send()}
+              disabled={sending || !text.trim()}
+              aria-label="Envoyer le message"
+              className="relative z-10 ml-1 touch-manipulation rounded-full bg-primary p-2 text-white shadow-md transition disabled:opacity-50 sm:p-3"
+            >
+              <Icon name={sending ? "hourglass_empty" : "send"} filled />
             </button>
           </div>
+          {sendError && <div className="mt-2 text-[11px] font-semibold text-red-600">{sendError}</div>}
+
           <div className="mt-2 text-[11px] sm:text-xs text-slate-400">Ton nom sera utilisé pour t'identifier dans la conversation.</div>
         </form>
       </div>
