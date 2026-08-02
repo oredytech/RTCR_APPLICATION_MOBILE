@@ -236,15 +236,17 @@ export function LiveChat() {
 
         {/* Messages */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 sm:p-4 bg-gradient-to-b from-white to-gray-50">
-          {messages.length === 0 ? (
+          {allMessages.length === 0 ? (
             <div className="h-full flex items-center justify-center text-slate-500">Aucun message pour le moment — participez à la conversation !</div>
           ) : (
             <div className="space-y-4">
-              {messages.map((m, idx) => {
-                const prev = messages[idx - 1];
-                const isMine = !!m.authorId && m.authorId === currentAuthorId;
+              {allMessages.map((m, idx) => {
+                const prev = allMessages[idx - 1];
+                const isMine = m.id.startsWith("temp-") || (!!m.authorId && m.authorId === currentAuthorId);
+                const status = statusOf(m);
                 const showAvatar = !isMine && (!prev || prev.authorId !== m.authorId);
                 const initials = (m.name || "?").split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase();
+
 
                 return (
                   <div key={m.id} className={`w-full flex items-end ${isMine ? 'justify-start' : 'justify-end'}`}>
