@@ -213,6 +213,18 @@ export function LiveChat() {
     setMessages((prev) => prev.filter((m) => m.id !== removed.id).slice(-MAX));
   }
 
+  const allMessages: Msg[] = [...messages, ...pending];
+  const lastOtherTs = messages.reduce(
+    (acc, m) => (m.authorId && m.authorId !== currentAuthorId && m.ts > acc ? m.ts : acc),
+    0,
+  );
+
+  function statusOf(m: Msg): MsgStatus {
+    if (m.id.startsWith("temp-")) return "pending";
+    return lastOtherTs > m.ts ? "read" : "delivered";
+  }
+
+
   return (
     <section className="flex h-full w-full items-center justify-center bg-gray-100 p-2 sm:p-4">
       <div className="w-full max-w-full sm:max-w-3xl h-[90vh] sm:h-[80vh] md:h-[80vh] flex flex-col bg-white rounded-2xl shadow-xl overflow-hidden">
