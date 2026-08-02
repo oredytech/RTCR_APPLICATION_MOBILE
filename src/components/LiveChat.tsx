@@ -350,7 +350,6 @@ export function LiveChat() {
             />
             <button
               type="button"
-              onPointerDown={(e) => e.preventDefault()}
               onClick={() => void send()}
               disabled={sending || !text.trim()}
               aria-label="Envoyer le message"
