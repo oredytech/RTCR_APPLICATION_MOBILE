@@ -287,15 +287,19 @@ export function LiveChat() {
                                 <div className="text-sm sm:text-base">{m.text}</div>
                               </div>
 
-                              <div className={`mt-1 flex items-center justify-between gap-2 text-[10px] sm:text-[11px] ${isMine ? 'text-slate-400' : 'text-slate-400'}`}>
-                                <span className={`${isMine ? 'text-left' : 'text-right'}`}>{new Date(m.ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
-                                {isMine && (
+                              <div className={`mt-1 flex items-center justify-between gap-2 text-[10px] sm:text-[11px] text-slate-400`}>
+                                <span className="flex items-center gap-1">
+                                  <span>{new Date(m.ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
+                                  {isMine && <StatusTicks status={status} />}
+                                </span>
+                                {isMine && status !== "pending" && (
                                   <div className="flex gap-2">
                                     <button type="button" onClick={() => { setEditingId(m.id); setEditValue(m.text); }} className="text-[11px] font-semibold text-on-surface-variant">Modifier</button>
                                     <button type="button" onClick={() => void deleteMessage(m.id)} className="text-[11px] font-semibold text-red-600">Supprimer</button>
                                   </div>
                                 )}
                               </div>
+
                             </>
                           )}
                         </div>
