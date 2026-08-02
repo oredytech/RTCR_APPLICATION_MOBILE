@@ -14,13 +14,39 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      chat_messages: {
+        Row: {
+          author_id: string | null
+          created_at: string
+          id: string
+          name: string
+          sender_ip: string | null
+          text: string
+        }
+        Insert: {
+          author_id?: string | null
+          created_at?: string
+          id?: string
+          name: string
+          sender_ip?: string | null
+          text: string
+        }
+        Update: {
+          author_id?: string | null
+          created_at?: string
+          id?: string
+          name?: string
+          sender_ip?: string | null
+          text?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      delete_expired_chat_messages: { Args: never; Returns: undefined }
     }
     Enums: {
       [_ in never]: never
