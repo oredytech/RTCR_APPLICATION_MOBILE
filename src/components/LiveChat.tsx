@@ -39,9 +39,30 @@ function getBubbleStyle(isMine: boolean) {
   };
 }
 
+type MsgStatus = "pending" | "sent" | "delivered" | "read";
+
+function StatusTicks({ status }: { status: MsgStatus }) {
+  if (status === "pending") {
+    return <Icon name="schedule" className="text-[13px] text-slate-400" aria-label="Envoi en cours" />;
+  }
+  if (status === "sent") {
+    return <Icon name="check" className="text-[13px] text-slate-400" aria-label="Envoyé" />;
+  }
+  return (
+    <Icon
+      name="done_all"
+      className={`text-[13px] ${status === "read" ? "text-sky-500" : "text-slate-400"}`}
+      aria-label={status === "read" ? "Lu" : "Livré"}
+    />
+  );
+}
+
 export function LiveChat() {
   const { playing, loading, toggle } = useRadio();
   const [messages, setMessages] = useState<Msg[]>([]);
+  const [pending, setPending] = useState<Msg[]>([]);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
   const [name, setName] = useState("");
   const [text, setText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -85,6 +106,7 @@ export function LiveChat() {
         }
         lastSeenRef.current = latest;
         setMessages(nextMessages);
+        setPending((prev) => prev.filter((p) => !nextMessages.some((m) => m.id === p.id)));
       }
     };
 
@@ -103,13 +125,21 @@ export function LiveChat() {
     if (isNearBottom) {
       el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     }
-  }, [messages.length]);
+  }, [messages.length, pending.length]);
 
-  async function send(e: FormEvent) {
-    e.preventDefault();
+  async function send(e?: FormEvent) {
+    e?.preventDefault();
+    if (sending) return;
     const t = text.trim();
     const n = (name.trim() || "Anonyme").slice(0, 24);
     if (!t) return;
+
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: Msg = { id: tempId, name: n, text: t.slice(0, 500), ts: Date.now(), authorId: currentAuthorId || undefined };
+    setPending((prev) => [...prev, optimistic]);
+    setText("");
+    setSendError("");
+    setSending(true);
 
     const payload: Record<string, unknown> = {
       name: n,
@@ -119,22 +149,36 @@ export function LiveChat() {
       payload.authorId = currentAuthorId;
     }
 
-    const res = await fetch(API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    try {
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
 
-    if (!res.ok) return;
-    const msg = (await res.json()) as Msg;
-    setMessages((prev) => [...prev, msg].slice(-MAX));
-    window.localStorage.setItem(NAME_KEY, n);
-    if (msg.authorId) {
-      window.localStorage.setItem("rtcr.livechat.author.v1", msg.authorId);
-      setCurrentAuthorId(msg.authorId);
+      if (!res.ok) {
+        setPending((prev) => prev.filter((p) => p.id !== tempId));
+        setText(t);
+        setSendError("Envoi impossible. Réessayez.");
+        return;
+      }
+      const msg = (await res.json()) as Msg;
+      setPending((prev) => prev.filter((p) => p.id !== tempId));
+      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg].slice(-MAX)));
+      window.localStorage.setItem(NAME_KEY, n);
+      if (msg.authorId) {
+        window.localStorage.setItem("rtcr.livechat.author.v1", msg.authorId);
+        setCurrentAuthorId(msg.authorId);
+      }
+    } catch {
+      setPending((prev) => prev.filter((p) => p.id !== tempId));
+      setText(t);
+      setSendError("Connexion indisponible. Réessayez.");
+    } finally {
+      setSending(false);
     }
-    setText("");
   }
+
 
   async function saveEdit() {
     const value = editValue.trim();
