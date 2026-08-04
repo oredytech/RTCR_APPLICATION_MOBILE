@@ -39,10 +39,11 @@ function LivePage() {
   useEffect(() => {
     const loadCount = async () => {
       try {
-        const res = await fetch("/api/chat", { cache: "no-store" });
+        let res = await fetch("/api/public/chat", { cache: "no-store" });
+        if (!res.ok) res = await fetch("/api/chat", { cache: "no-store" });
         if (!res.ok) return;
-        const data = (await res.json()) as Array<{ id: string }>;
-        setChatCount(data.length);
+        const data = (await res.json()) as { messages?: Array<{ id: string }> };
+        setChatCount(data.messages?.length ?? 0);
       } catch {
         setChatCount(0);
       }

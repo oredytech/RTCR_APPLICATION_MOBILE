@@ -238,7 +238,7 @@ export function LiveChat() {
     const target = messages.find((m) => m.id === editingId);
     if (!target || !target.authorId || target.authorId !== currentAuthorId) return;
 
-    const res = await fetch(API_URL, {
+    const res = await chatFetch({
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: editingId, text: value.slice(0, 500), authorId: currentAuthorId }),
@@ -255,7 +255,7 @@ export function LiveChat() {
     const target = messages.find((m) => m.id === id);
     if (!target || !target.authorId || target.authorId !== currentAuthorId) return;
 
-    const res = await fetch(API_URL, {
+    const res = await chatFetch({
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, authorId: currentAuthorId }),
