@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = "rtcr-pwa-cache-v1";
+const CACHE_NAME = "rtcr-pwa-cache-v1";
 const ASSETS_TO_CACHE = [
   "/",
   "/manifest.webmanifest",
@@ -37,6 +37,8 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const requestUrl = new URL(request.url);
   if (requestUrl.origin !== self.location.origin) return;
+  // Ne jamais mettre en cache les appels API (chat, RSS…) : ils doivent rester temps réel.
+  if (requestUrl.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate" || request.headers.get("accept")?.includes("text/html")) {
     event.respondWith(networkFirst(request));

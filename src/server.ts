@@ -89,11 +89,14 @@ function jsonResponse(body: unknown, status = 200, extraHeaders: Record<string, 
   });
 }
 
+const CHAT_PATHS = new Set(["/api/chat", "/api/public/chat"]);
+
 async function handleChatRequest(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
-  if (url.pathname !== "/api/chat") {
+  if (!CHAT_PATHS.has(url.pathname)) {
     return null;
   }
+
 
   const db = await getDb();
   const cutoff = new Date(Date.now() - TTL_MS).toISOString();

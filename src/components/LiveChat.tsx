@@ -11,9 +11,23 @@ const CHAT_BELL_AUDIO = "/audio/chat-alert.mp3";
 type Msg = { id: string; name: string; text: string; ts: number; authorId?: string; senderIp?: string };
 
 const NAME_KEY = "rtcr.livechat.name.v1";
-const API_URL = "/api/chat";
+// `/api/public/*` n'est jamais protégé par l'authentification du site publié.
+const API_URL = "/api/public/chat";
+const LEGACY_API_URL = "/api/chat";
 const POLL_INTERVAL = 4000;
 const MAX = 100;
+
+async function chatFetch(init?: RequestInit): Promise<Response> {
+  const options: RequestInit = { cache: "no-store", ...init };
+  try {
+    const res = await fetch(API_URL, options);
+    if (res.ok) return res;
+    return await fetch(LEGACY_API_URL, options);
+  } catch {
+    return fetch(LEGACY_API_URL, options);
+  }
+}
+
 
 function getBubbleStyle(isMine: boolean) {
   if (isMine) {
@@ -39,11 +53,16 @@ function getBubbleStyle(isMine: boolean) {
   };
 }
 
-type MsgStatus = "pending" | "sent" | "delivered" | "read";
+type PendingMsg = Msg & { failed?: boolean };
+
+type MsgStatus = "pending" | "failed" | "sent" | "delivered" | "read";
 
 function StatusTicks({ status }: { status: MsgStatus }) {
   if (status === "pending") {
     return <Icon name="schedule" className="text-[13px] text-slate-400" aria-label="Envoi en cours" />;
+  }
+  if (status === "failed") {
+    return <Icon name="error_outline" className="text-[13px] text-red-600" aria-label="Échec de l'envoi" />;
   }
   if (status === "sent") {
     return <Icon name="check" className="text-[13px] text-slate-400" aria-label="Envoyé" />;
@@ -60,7 +79,7 @@ function StatusTicks({ status }: { status: MsgStatus }) {
 export function LiveChat() {
   const { playing, loading, toggle } = useRadio();
   const [messages, setMessages] = useState<Msg[]>([]);
-  const [pending, setPending] = useState<Msg[]>([]);
+  const [pending, setPending] = useState<PendingMsg[]>([]);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [name, setName] = useState("");
@@ -80,7 +99,7 @@ export function LiveChat() {
 
     let ignore = false;
     const load = async () => {
-      const res = await fetch(API_URL, { cache: "no-store" });
+      const res = await chatFetch();
       if (!res.ok) return;
       const payload = (await res.json()) as { messages?: Msg[]; viewerIp?: string };
       const serverMessages = payload.messages ?? [];
@@ -127,6 +146,65 @@ export function LiveChat() {
     }
   }, [messages.length, pending.length]);
 
+  // Reprise automatique des messages échoués dès que la connexion revient.
+  useEffect(() => {
+    const resume = () => {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (!pending.some((p) => p.failed)) return;
+      void retryFailed();
+    };
+
+    window.addEventListener("online", resume);
+    window.addEventListener("focus", resume);
+    const interval = window.setInterval(resume, 15000);
+    return () => {
+      window.removeEventListener("online", resume);
+      window.removeEventListener("focus", resume);
+      window.clearInterval(interval);
+    };
+  }, [pending, currentAuthorId]);
+
+  async function deliver(item: PendingMsg) {
+    setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, failed: false } : p)));
+    setSending(true);
+    setSendError("");
+
+    const payload: Record<string, unknown> = { name: item.name, text: item.text };
+    if (currentAuthorId) {
+      payload.authorId = currentAuthorId;
+    }
+
+    try {
+      const res = await chatFetch({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, failed: true } : p)));
+        setSendError("Envoi impossible. Le message sera renvoyé automatiquement.");
+        return false;
+      }
+
+      const msg = (await res.json()) as Msg;
+      setPending((prev) => prev.filter((p) => p.id !== item.id));
+      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg].slice(-MAX)));
+      window.localStorage.setItem(NAME_KEY, item.name);
+      if (msg.authorId) {
+        window.localStorage.setItem("rtcr.livechat.author.v1", msg.authorId);
+        setCurrentAuthorId(msg.authorId);
+      }
+      return true;
+    } catch {
+      setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, failed: true } : p)));
+      setSendError("Connexion indisponible. Le message sera renvoyé automatiquement.");
+      return false;
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function send(e?: FormEvent) {
     e?.preventDefault();
     if (sending) return;
@@ -134,51 +212,25 @@ export function LiveChat() {
     const n = (name.trim() || "Anonyme").slice(0, 24);
     if (!t) return;
 
-    const tempId = `temp-${Date.now()}`;
-    const optimistic: Msg = { id: tempId, name: n, text: t.slice(0, 500), ts: Date.now(), authorId: currentAuthorId || undefined };
-    setPending((prev) => [...prev, optimistic]);
-    setText("");
-    setSendError("");
-    setSending(true);
-
-    const payload: Record<string, unknown> = {
+    const optimistic: PendingMsg = {
+      id: `temp-${Date.now()}`,
       name: n,
       text: t.slice(0, 500),
+      ts: Date.now(),
+      authorId: currentAuthorId || undefined,
     };
-    if (currentAuthorId) {
-      payload.authorId = currentAuthorId;
-    }
-
-    try {
-      const res = await fetch(API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        setPending((prev) => prev.filter((p) => p.id !== tempId));
-        setText(t);
-        setSendError("Envoi impossible. Réessayez.");
-        return;
-      }
-      const msg = (await res.json()) as Msg;
-      setPending((prev) => prev.filter((p) => p.id !== tempId));
-      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg].slice(-MAX)));
-      window.localStorage.setItem(NAME_KEY, n);
-      if (msg.authorId) {
-        window.localStorage.setItem("rtcr.livechat.author.v1", msg.authorId);
-        setCurrentAuthorId(msg.authorId);
-      }
-    } catch {
-      setPending((prev) => prev.filter((p) => p.id !== tempId));
-      setText(t);
-      setSendError("Connexion indisponible. Réessayez.");
-    } finally {
-      setSending(false);
-    }
+    setPending((prev) => [...prev, optimistic]);
+    setText("");
+    await deliver(optimistic);
   }
 
+  async function retryFailed() {
+    const failed = pending.filter((p) => p.failed);
+    for (const item of failed) {
+      const ok = await deliver(item);
+      if (!ok) break;
+    }
+  }
 
   async function saveEdit() {
     const value = editValue.trim();
@@ -186,7 +238,7 @@ export function LiveChat() {
     const target = messages.find((m) => m.id === editingId);
     if (!target || !target.authorId || target.authorId !== currentAuthorId) return;
 
-    const res = await fetch(API_URL, {
+    const res = await chatFetch({
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: editingId, text: value.slice(0, 500), authorId: currentAuthorId }),
@@ -203,7 +255,7 @@ export function LiveChat() {
     const target = messages.find((m) => m.id === id);
     if (!target || !target.authorId || target.authorId !== currentAuthorId) return;
 
-    const res = await fetch(API_URL, {
+    const res = await chatFetch({
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, authorId: currentAuthorId }),
@@ -219,8 +271,12 @@ export function LiveChat() {
     0,
   );
 
+  const failedCount = pending.filter((p) => p.failed).length;
+
   function statusOf(m: Msg): MsgStatus {
-    if (m.id.startsWith("temp-")) return "pending";
+    if (m.id.startsWith("temp-")) {
+      return pending.find((p) => p.id === m.id)?.failed ? "failed" : "pending";
+    }
     return lastOtherTs > m.ts ? "read" : "delivered";
   }
 
@@ -292,7 +348,16 @@ export function LiveChat() {
                                   <span>{new Date(m.ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
                                   {isMine && <StatusTicks status={status} />}
                                 </span>
-                                {isMine && status !== "pending" && (
+                                {isMine && status === "failed" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void deliver({ id: m.id, name: m.name, text: m.text, ts: m.ts })}
+                                    className="text-[11px] font-semibold text-red-600"
+                                  >
+                                    Renvoyer
+                                  </button>
+                                )}
+                                {isMine && status !== "pending" && status !== "failed" && (
                                   <div className="flex gap-2">
                                     <button type="button" onClick={() => { setEditingId(m.id); setEditValue(m.text); }} className="text-[11px] font-semibold text-on-surface-variant">Modifier</button>
                                     <button type="button" onClick={() => void deleteMessage(m.id)} className="text-[11px] font-semibold text-red-600">Supprimer</button>
@@ -358,7 +423,21 @@ export function LiveChat() {
               <Icon name={sending ? "hourglass_empty" : "send"} filled />
             </button>
           </div>
-          {sendError && <div className="mt-2 text-[11px] font-semibold text-red-600">{sendError}</div>}
+          {(sendError || failedCount > 0) && (
+            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-red-600">
+              <span>{sendError || `${failedCount} message(s) en attente d'envoi.`}</span>
+              {failedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void retryFailed()}
+                  disabled={sending}
+                  className="rounded-full bg-red-600 px-3 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+                >
+                  Renvoyer
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="mt-2 text-[11px] sm:text-xs text-slate-400">Ton nom sera utilisé pour t'identifier dans la conversation.</div>
         </form>
