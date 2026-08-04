@@ -53,7 +53,7 @@ function getBubbleStyle(isMine: boolean) {
   };
 }
 
-type PendingMsg = Msg & { failed?: boolean };
+type PendingMsg = Msg & { failed?: boolean; sending?: boolean };
 
 type MsgStatus = "pending" | "failed" | "sent" | "delivered" | "read";
 
@@ -89,6 +89,7 @@ export function LiveChat() {
   const [viewerIp, setViewerIp] = useState("");
   const [currentAuthorId, setCurrentAuthorId] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const deliveriesRef = useRef<Set<string>>(new Set());
   const { settings } = useSettings();
   const lastSeenRef = useRef<number>(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -165,11 +166,15 @@ export function LiveChat() {
   }, [pending, currentAuthorId]);
 
   async function deliver(item: PendingMsg) {
-    setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, failed: false } : p)));
+    // Un même message peut être repris par le clic, le retour réseau et le minuteur.
+    // Une seule requête est autorisée à la fois pour son identifiant stable.
+    if (deliveriesRef.current.has(item.id)) return false;
+    deliveriesRef.current.add(item.id);
+    setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, failed: false, sending: true } : p)));
     setSending(true);
     setSendError("");
 
-    const payload: Record<string, unknown> = { name: item.name, text: item.text };
+    const payload: Record<string, unknown> = { clientId: item.id, name: item.name, text: item.text };
     if (currentAuthorId) {
       payload.authorId = currentAuthorId;
     }
@@ -182,7 +187,7 @@ export function LiveChat() {
       });
 
       if (!res.ok) {
-        setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, failed: true } : p)));
+        setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, failed: true, sending: false } : p)));
         setSendError("Envoi impossible. Le message sera renvoyé automatiquement.");
         return false;
       }
@@ -197,10 +202,11 @@ export function LiveChat() {
       }
       return true;
     } catch {
-      setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, failed: true } : p)));
+      setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, failed: true, sending: false } : p)));
       setSendError("Connexion indisponible. Le message sera renvoyé automatiquement.");
       return false;
     } finally {
+      deliveriesRef.current.delete(item.id);
       setSending(false);
     }
   }
@@ -213,7 +219,8 @@ export function LiveChat() {
     if (!t) return;
 
     const optimistic: PendingMsg = {
-      id: `temp-${Date.now()}`,
+      // Cet UUID est aussi la clé en base : tous les renvois restent idempotents.
+      id: crypto.randomUUID(),
       name: n,
       text: t.slice(0, 500),
       ts: Date.now(),
@@ -274,8 +281,9 @@ export function LiveChat() {
   const failedCount = pending.filter((p) => p.failed).length;
 
   function statusOf(m: Msg): MsgStatus {
-    if (m.id.startsWith("temp-")) {
-      return pending.find((p) => p.id === m.id)?.failed ? "failed" : "pending";
+    const local = pending.find((p) => p.id === m.id);
+    if (local) {
+      return local.failed ? "failed" : "pending";
     }
     return lastOtherTs > m.ts ? "read" : "delivered";
   }
@@ -310,7 +318,7 @@ export function LiveChat() {
             <div className="space-y-4">
               {allMessages.map((m, idx) => {
                 const prev = allMessages[idx - 1];
-                const isMine = m.id.startsWith("temp-") || (!!m.authorId && m.authorId === currentAuthorId);
+                const isMine = pending.some((p) => p.id === m.id) || (!!m.authorId && m.authorId === currentAuthorId);
                 const status = statusOf(m);
                 const showAvatar = !isMine && (!prev || prev.authorId !== m.authorId);
                 const initials = (m.name || "?").split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase();
@@ -351,7 +359,10 @@ export function LiveChat() {
                                 {isMine && status === "failed" && (
                                   <button
                                     type="button"
-                                    onClick={() => void deliver({ id: m.id, name: m.name, text: m.text, ts: m.ts })}
+                                    onClick={() => {
+                                      const queued = pending.find((p) => p.id === m.id);
+                                      if (queued) void deliver(queued);
+                                    }}
                                     className="text-[11px] font-semibold text-red-600"
                                   >
                                     Renvoyer
