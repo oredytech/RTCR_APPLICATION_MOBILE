@@ -130,7 +130,9 @@ async function handleChatRequest(request: Request): Promise<Response | null> {
       !payload ||
       typeof payload.text !== "string" ||
       !payload.text.trim() ||
-      typeof payload.name !== "string"
+      typeof payload.name !== "string" ||
+      typeof payload.clientId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.clientId)
     ) {
       return jsonResponse({ error: "Payload invalide" }, 400);
     }
@@ -140,11 +142,37 @@ async function handleChatRequest(request: Request): Promise<Response | null> {
     const authorId =
       typeof payload.authorId === "string" && payload.authorId.trim() ? payload.authorId.trim() : crypto.randomUUID();
 
+    // Le client conserve cet identifiant pendant les renvois. Si la première
+    // requête a été enregistrée mais que sa réponse s'est perdue, on renvoie
+    // simplement le même message au lieu d'en créer un second.
+    const { data: existing, error: existingError } = await db
+      .from("chat_messages")
+      .select("id, name, text, author_id, sender_ip, created_at")
+      .eq("id", payload.clientId)
+      .maybeSingle();
+
+    if (existingError) {
+      console.error(existingError);
+      return jsonResponse({ error: "Envoi impossible" }, 500);
+    }
+    if (existing) {
+      return jsonResponse(toMsg(existing as ChatRow), 200);
+    }
+
     const { data, error } = await db
       .from("chat_messages")
-      .insert({ name, text, author_id: authorId, sender_ip: getClientIp(request) })
+      .insert({ id: payload.clientId, name, text, author_id: authorId, sender_ip: getClientIp(request) })
       .select("id, name, text, author_id, sender_ip, created_at")
       .single();
+
+    if (error?.code === "23505") {
+      const { data: duplicate } = await db
+        .from("chat_messages")
+        .select("id, name, text, author_id, sender_ip, created_at")
+        .eq("id", payload.clientId)
+        .maybeSingle();
+      if (duplicate) return jsonResponse(toMsg(duplicate as ChatRow), 200);
+    }
 
     if (error || !data) {
       console.error(error);
