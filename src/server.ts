@@ -69,9 +69,9 @@ function toMsg(row: ChatRow): Msg {
   };
 }
 
-async function getDb() {
+async function getDb(env: unknown) {
   const { getChatDb } = await import("./lib/chat-db.server");
-  return getChatDb();
+  return getChatDb(env);
 }
 
 
@@ -92,7 +92,7 @@ function jsonResponse(body: unknown, status = 200, extraHeaders: Record<string, 
 
 const CHAT_PATHS = new Set(["/api/chat", "/api/public/chat"]);
 
-async function handleChatRequest(request: Request): Promise<Response | null> {
+async function handleChatRequest(request: Request, env: unknown): Promise<Response | null> {
   const url = new URL(request.url);
   if (!CHAT_PATHS.has(url.pathname)) {
     return null;
@@ -103,7 +103,7 @@ async function handleChatRequest(request: Request): Promise<Response | null> {
   }
 
   try {
-    return await chatRequest(request);
+    return await chatRequest(request, env);
   } catch (error) {
     // Toute erreur du salon doit rester une réponse JSON : sinon le client reçoit
     // la page d'erreur HTML et affiche « Envoi impossible » sans détail.
@@ -113,8 +113,8 @@ async function handleChatRequest(request: Request): Promise<Response | null> {
   }
 }
 
-async function chatRequest(request: Request): Promise<Response> {
-  const db = await getDb();
+async function chatRequest(request: Request, env: unknown): Promise<Response> {
+  const db = await getDb(env);
   const cutoff = new Date(Date.now() - TTL_MS).toISOString();
   // Filet de sécurité : les messages de plus de 24h ne sont jamais renvoyés
   // (une tâche planifiée les supprime aussi en base toutes les 15 minutes).
@@ -278,7 +278,7 @@ async function chatRequest(request: Request): Promise<Response> {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
-      const chatResponse = await handleChatRequest(request);
+      const chatResponse = await handleChatRequest(request, env);
       if (chatResponse) return chatResponse;
 
       const handler = await getServerEntry();
