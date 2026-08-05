@@ -70,9 +70,10 @@ function toMsg(row: ChatRow): Msg {
 }
 
 async function getDb() {
-  const { supabaseAdmin } = await import("./integrations/supabase/client.server");
-  return supabaseAdmin;
+  const { getChatDb } = await import("./lib/chat-db.server");
+  return getChatDb();
 }
+
 
 function getClientIp(request: Request): string {
   const headers = request.headers;
