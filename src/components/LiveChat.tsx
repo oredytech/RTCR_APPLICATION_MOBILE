@@ -187,10 +187,16 @@ export function LiveChat() {
       });
 
       if (!res.ok) {
+        const info = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
         setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, failed: true, sending: false } : p)));
-        setSendError("Envoi impossible. Le message sera renvoyé automatiquement.");
+        setSendError(
+          info?.detail
+            ? `Envoi impossible (${info.detail}). Nouvelle tentative automatique.`
+            : "Envoi impossible. Le message sera renvoyé automatiquement.",
+        );
         return false;
       }
+
 
       const msg = (await res.json()) as Msg;
       setPending((prev) => prev.filter((p) => p.id !== item.id));
