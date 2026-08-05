@@ -98,12 +98,29 @@ async function handleChatRequest(request: Request): Promise<Response | null> {
     return null;
   }
 
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: { Allow: "GET, POST, PUT, DELETE, OPTIONS" } });
+  }
 
+  try {
+    return await chatRequest(request);
+  } catch (error) {
+    // Toute erreur du salon doit rester une réponse JSON : sinon le client reçoit
+    // la page d'erreur HTML et affiche « Envoi impossible » sans détail.
+    console.error("[chat]", error);
+    const detail = error instanceof Error ? error.message : "Erreur inconnue";
+    return jsonResponse({ error: "Envoi impossible", detail }, 500, { "cache-control": "no-store" });
+  }
+}
+
+async function chatRequest(request: Request): Promise<Response> {
   const db = await getDb();
   const cutoff = new Date(Date.now() - TTL_MS).toISOString();
   // Filet de sécurité : les messages de plus de 24h ne sont jamais renvoyés
   // (une tâche planifiée les supprime aussi en base toutes les 15 minutes).
-  await db.from("chat_messages").delete().lt("created_at", cutoff);
+  const { error: purgeError } = await db.from("chat_messages").delete().lt("created_at", cutoff);
+  if (purgeError) console.error("[chat] purge", purgeError);
+
 
   if (request.method === "GET") {
     const { data, error } = await db
