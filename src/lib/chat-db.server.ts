@@ -26,16 +26,31 @@ function makeFetch(key: string): typeof fetch {
 
 let cached: SupabaseClient<Database> | undefined;
 
-export function getChatDb(): SupabaseClient<Database> {
+type RuntimeEnv = Record<string, unknown>;
+
+function readEnv(env: RuntimeEnv | undefined, name: string): string | undefined {
+  const runtimeValue = env?.[name];
+  if (typeof runtimeValue === "string" && runtimeValue.length > 0) return runtimeValue;
+
+  const processValue = process.env[name];
+  if (typeof processValue === "string" && processValue.length > 0) return processValue;
+
+  const viteEnv = import.meta.env as Record<string, unknown>;
+  const viteValue = viteEnv[name];
+  return typeof viteValue === "string" && viteValue.length > 0 ? viteValue : undefined;
+}
+
+export function getChatDb(runtimeEnv?: unknown): SupabaseClient<Database> {
   if (cached) return cached;
 
-  const url = process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"];
+  const env = runtimeEnv && typeof runtimeEnv === "object" ? runtimeEnv as RuntimeEnv : undefined;
+  const url = readEnv(env, "SUPABASE_URL") || readEnv(env, "VITE_SUPABASE_URL");
   const key =
-    process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
-    process.env["SUPABASE_PUBLISHABLE_KEY"] ||
-    process.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ||
-    process.env["SUPABASE_ANON_KEY"] ||
-    process.env["VITE_SUPABASE_ANON_KEY"];
+    readEnv(env, "SUPABASE_SERVICE_ROLE_KEY") ||
+    readEnv(env, "SUPABASE_PUBLISHABLE_KEY") ||
+    readEnv(env, "VITE_SUPABASE_PUBLISHABLE_KEY") ||
+    readEnv(env, "SUPABASE_ANON_KEY") ||
+    readEnv(env, "VITE_SUPABASE_ANON_KEY");
 
   if (!url || !key) {
     throw new Error(
