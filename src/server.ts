@@ -171,7 +171,7 @@ async function chatRequest(request: Request): Promise<Response> {
 
     if (existingError) {
       console.error(existingError);
-      return jsonResponse({ error: "Envoi impossible" }, 500);
+      return jsonResponse({ error: "Envoi impossible", detail: existingError.message }, 500);
     }
     if (existing) {
       return jsonResponse(toMsg(existing as ChatRow), 200);
@@ -194,7 +194,7 @@ async function chatRequest(request: Request): Promise<Response> {
 
     if (error || !data) {
       console.error(error);
-      return jsonResponse({ error: "Envoi impossible" }, 500);
+      return jsonResponse({ error: "Envoi impossible", detail: error?.message ?? "insertion vide" }, 500);
     }
 
     return jsonResponse(toMsg(data as ChatRow), 201);
