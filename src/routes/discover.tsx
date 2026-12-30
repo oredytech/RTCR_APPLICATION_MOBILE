@@ -5,8 +5,40 @@ import { AppImage } from "@/components/AppImage";
 import { AppShell } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { fetchActualites } from "@/lib/actualites.functions";
+import { useAds } from "@/lib/rtcr-feeds";
 
+// Publicités en cours ; sans publicité, la carte « Espace annonceur ».
 function AdBanner() {
+  const { data: ads = [] } = useAds();
+  if (ads.length === 0) return <AdvertiserCard />;
+  return (
+    <div className="space-y-3">
+      {ads.map((ad) => {
+        const Card = ad.lien ? "a" : "div";
+        return (
+          <Card
+            key={ad.image}
+            {...(ad.lien ? { href: ad.lien, target: "_blank", rel: "noopener sponsored" } : {})}
+            className="relative block overflow-hidden rounded-2xl glass-card"
+          >
+            <span className="absolute right-3 top-3 rounded-full bg-black/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-white">
+              Publicité
+            </span>
+            <img src={ad.image} alt={ad.titre} className="max-h-60 w-full object-contain" />
+            {(ad.titre || ad.texte) && (
+              <div className="p-4">
+                <h3 className="font-bold leading-tight">{ad.titre}</h3>
+                {ad.texte && <p className="mt-1 text-sm text-on-surface-variant">{ad.texte}</p>}
+              </div>
+            )}
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+function AdvertiserCard() {
   return (
     <a
       href="/connect"
