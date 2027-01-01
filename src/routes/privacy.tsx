@@ -48,7 +48,9 @@ function PrivacyPage() {
           <p>
             Les notifications sont facultatives. Vous pouvez les activer ou les
             désactiver à tout moment depuis les paramètres. Aucune notification
-            n'est envoyée sans votre autorisation.
+            n'est envoyée sans votre autorisation. Si vous les activez, l'adresse technique
+            d'alerte fournie par votre navigateur est enregistrée sur rtcr.net, puis retirée
+            lorsque vous désactivez les alertes.
           </p>
 
           <h2 className="pt-2 text-xl font-bold text-on-surface">4. Contenus externes</h2>

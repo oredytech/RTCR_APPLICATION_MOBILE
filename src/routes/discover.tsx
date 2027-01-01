@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { AppImage } from "@/components/AppImage";
 import { AppShell } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
@@ -84,26 +84,37 @@ export const Route = createFileRoute("/discover")({
 
 function DiscoverPage() {
   const [q, setQ] = useState("");
-  const [redirectionMessage, setRedirectionMessage] = useState<string | null>(null);
-  const { data: actus = [], isLoading, refetch, isFetching, dataUpdatedAt } =
-    useQuery({
-      queryKey: ["actualites"],
-      queryFn: () => fetchActualites(),
-      refetchInterval: 5 * 60 * 1000,
-      staleTime: 5 * 60 * 1000,
-    });
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
 
-  const handleRedirect = (url: string) => {
-    setRedirectionMessage("Vous allez être redirigé vers le site 'rtcr.net'.");
-    window.open(url, "_blank", "noopener");
-    window.setTimeout(() => setRedirectionMessage(null), 3200);
-  };
+  // La recherche part une demi-seconde après la dernière frappe.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(q.trim()), 500);
+    return () => window.clearTimeout(timer);
+  }, [q]);
 
-  const filtered = useMemo(() => {
-    if (!q.trim()) return actus;
-    const n = q.toLowerCase();
-    return actus.filter((a) => a.title.toLowerCase().includes(n));
-  }, [actus, q]);
+  const {
+    data,
+    isLoading,
+    isError,
+    refetch,
+    isFetching,
+    dataUpdatedAt,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: ["actualites", "liste", category, search],
+    queryFn: ({ pageParam }) => fetchActualites({ data: { page: pageParam, category, q: search } }),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    placeholderData: keepPreviousData,
+    refetchInterval: 5 * 60 * 1000,
+    staleTime: 60 * 1000,
+  });
+
+  const articles = data?.pages.flatMap((p) => p.items) ?? [];
+  const categories = data?.pages[0]?.categories ?? [];
 
   const updated = dataUpdatedAt
     ? new Date(dataUpdatedAt).toLocaleTimeString("fr-FR", {
@@ -147,13 +158,21 @@ function DiscoverPage() {
           </button>
         </div>
 
-        <AdBanner />
+        <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Rubriques">
+          {["", ...categories].map((c) => (
+            <button
+              key={c || "toutes"}
+              type="button"
+              aria-pressed={category === c}
+              onClick={() => setCategory(c)}
+              className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold ${category === c ? "bg-primary text-on-primary" : "bg-surface-container-high text-on-surface-variant"}`}
+            >
+              {c || "Toutes"}
+            </button>
+          ))}
+        </div>
 
-        {redirectionMessage ? (
-          <div className="rounded-2xl border border-primary/20 bg-primary/10 px-4 py-3 text-sm text-primary">
-            {redirectionMessage}
-          </div>
-        ) : null}
+        <AdBanner />
 
         <Link
           to="/podcasts"
@@ -176,21 +195,22 @@ function DiscoverPage() {
               Récupération des articles en cours…
             </p>
           )}
-          {!isLoading && filtered.length === 0 && (
+          {isError && articles.length === 0 && (
+            <p className="rounded-2xl p-4 glass-card text-sm text-on-surface-variant">
+              Actualités indisponibles. Vérifiez votre connexion. Les articles sauvegardés restent
+              dans l'historique.
+            </p>
+          )}
+          {!isLoading && !isError && articles.length === 0 && (
             <p className="rounded-2xl p-4 glass-card text-sm text-on-surface-variant">
               Aucune actualité ne correspond à votre recherche.
             </p>
           )}
-          {filtered.map((a) => (
-            <a
+          {articles.map((a) => (
+            <Link
               key={a.slug}
-              href={a.url}
-              target="_blank"
-              rel="noreferrer"
-              onClick={(event) => {
-                event.preventDefault();
-                handleRedirect(a.url);
-              }}
+              to="/article/$slug"
+              params={{ slug: a.slug }}
               className="group flex gap-4 overflow-hidden rounded-2xl p-3 glass-card transition-transform active:scale-[0.99]"
             >
               <div className="h-24 w-24 flex-shrink-0 overflow-hidden rounded-lg bg-surface-container-high">
@@ -209,7 +229,8 @@ function DiscoverPage() {
               </div>
               <div className="flex flex-grow flex-col justify-center gap-1">
                 <span className="text-[10px] font-semibold uppercase tracking-widest text-secondary">
-                  rtcr.net
+                  {a.categories[0] ?? "rtcr.net"} ·{" "}
+                  {new Date(a.pubDate).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}
                 </span>
                 <h3 className="line-clamp-3 font-bold leading-tight group-hover:text-primary">
                   {a.title}
@@ -219,8 +240,18 @@ function DiscoverPage() {
                   <span>Lire dans l'application</span>
                 </div>
               </div>
-            </a>
+            </Link>
           ))}
+          {hasNextPage && (
+            <button
+              type="button"
+              onClick={() => void fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className="w-full rounded-2xl bg-surface-container-high py-3 text-sm font-semibold text-on-surface disabled:opacity-60"
+            >
+              {isFetchingNextPage ? "Chargement…" : "Voir plus d'articles"}
+            </button>
+          )}
         </section>
 
         <p className="pt-2 text-center text-[11px] text-on-surface-variant">

@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { subscribeToArticles, unsubscribeFromArticles } from "./notification-manager";
 
 export type Theme = "light" | "dark" | "system";
 export type RadioQuality = "auto" | "standard";
@@ -122,6 +123,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     mq.addEventListener?.("change", onChange);
     return () => mq.removeEventListener?.("change", onChange);
   }, [settings.theme]);
+
+  // Alertes activées : l'abonnement est renouvelé à chaque ouverture. Désactivées : retiré.
+  const [loaded, setLoaded] = useState(false);
+  const wantsAlerts = settings.notifications && settings.breakingAlerts;
+  useEffect(() => setLoaded(true), []);
+  useEffect(() => {
+    if (!loaded) return;
+    if (wantsAlerts) void subscribeToArticles();
+    else void unsubscribeFromArticles();
+  }, [loaded, wantsAlerts]);
 
   const update = useCallback(
     <K extends keyof Settings>(k: K, v: Settings[K]) => {

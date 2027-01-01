@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AppImage } from "@/components/AppImage";
 import { AppShell } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
+import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { fetchArticle } from "@/lib/actualites.functions";
 import {
   addReadingHistory,
@@ -142,9 +143,17 @@ function ArticlePage() {
             )}
             <div className="space-y-2">
               <span className="text-[10px] font-semibold uppercase tracking-widest text-secondary">
-                rtcr.net · Actualité
+                {data?.categories.join(", ") || "rtcr.net · Actualité"}
               </span>
               <h1 className="break-words text-3xl font-bold leading-tight">{article.title}</h1>
+              <p className="text-xs text-on-surface-variant">
+                {data?.author && `Par ${data.author} · `}
+                {new Date(article.pubDate).toLocaleDateString("fr-FR", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })}
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 rounded-2xl p-2 glass-card">
@@ -156,6 +165,15 @@ function ArticlePage() {
                 <Icon name={isSaved ? "bookmark_added" : "bookmark_add"} className="text-[20px]" />
                 {isSaved ? "Sauvegardé" : "Sauvegarder hors-ligne"}
               </button>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`${article.title}\n${article.url}`)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white"
+              >
+                <WhatsAppIcon className="h-5 w-5" />
+                Partager
+              </a>
               <a
                 href={article.url}
                 target="_blank"

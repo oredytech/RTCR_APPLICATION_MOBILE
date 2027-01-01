@@ -227,8 +227,8 @@ function SettingsPage() {
             <Row icon="notifications" title="Notifications" desc="Activer ou désactiver toutes les alertes RTCR">
               <Toggle label="Notifications" value={settings.notifications} onChange={(v) => v ? enableNotifications() : update("notifications", false)} />
             </Row>
-            <Row icon="campaign" title="Actualités urgentes" desc="Recevoir les alertes d'information">
-              <Toggle label="Actualités urgentes" value={settings.breakingAlerts} onChange={(v) => update("breakingAlerts", v)} />
+            <Row icon="campaign" title="Nouveaux articles" desc="Être prévenu à chaque article publié">
+              <Toggle label="Nouveaux articles" value={settings.breakingAlerts} onChange={(v) => update("breakingAlerts", v)} />
             </Row>
             <Row icon="radio" title="Direct radio" desc="Début d'émission, reprise d'antenne et directs spéciaux">
               <Toggle label="Direct radio" value={settings.notifyLive} onChange={(v) => update("notifyLive", v)} />

@@ -1,8 +1,7 @@
-const CACHE_NAME = "rtcr-pwa-cache-v1";
+const CACHE_NAME = "rtcr-pwa-cache-v2";
 const ASSETS_TO_CACHE = [
   "/",
   "/manifest.webmanifest",
-  "/styles.css",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/maskable-192.png",
@@ -45,7 +44,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  event.respondWith(cacheFirst(request));
+  // Seuls les fichiers fixes sont gardés ; les actualités restent toujours à jour.
+  if (requestUrl.pathname.startsWith("/assets/") || requestUrl.pathname.startsWith("/icons/")) {
+    event.respondWith(cacheFirst(request));
+  }
 });
 
 async function cacheFirst(request) {
@@ -76,6 +78,12 @@ async function networkFirst(request) {
   }
 }
 
+// Le site envoie l'adresse de son article : on ouvre le même article dans l'application.
+function appUrl(url) {
+  const match = /\/actualites\/([^/?#]+)/.exec(url || "");
+  return match ? `/article/${match[1]}` : "/";
+}
+
 self.addEventListener("push", (event) => {
   let payload = {};
   try {
@@ -91,7 +99,8 @@ self.addEventListener("push", (event) => {
     badge: payload.badge || "/icons/icon-192.png",
     tag: payload.tag || "rtcr-article",
     renotify: true,
-    data: { url: payload.url || "/" },
+    image: payload.image,
+    data: { url: appUrl(payload.url) },
   };
 
   event.waitUntil(self.registration.showNotification(title, options));

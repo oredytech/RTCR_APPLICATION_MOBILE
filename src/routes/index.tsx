@@ -21,14 +21,14 @@ export const Route = createFileRoute("/")({
 });
 
 function HomePage() {
-  const { data: actus = [] } = useQuery({
-    queryKey: ["actualites"],
-    queryFn: () => fetchActualites(),
+  const { data, isError } = useQuery({
+    queryKey: ["actualites", "accueil"],
+    queryFn: () => fetchActualites({ data: {} }),
     refetchInterval: 5 * 60 * 1000,
     staleTime: 5 * 60 * 1000,
   });
 
-  const top = actus.slice(0, 3);
+  const top = data?.items.slice(0, 3) ?? [];
 
   return (
     <AppShell>
@@ -106,16 +106,15 @@ function HomePage() {
           </div>
           {top.length === 0 ? (
             <p className="rounded-2xl p-4 glass-card text-sm text-on-surface-variant">
-              Chargement des actualités depuis rtcr.net…
+              {isError ? "Actualités indisponibles. Vérifiez votre connexion." : "Chargement des actualités depuis rtcr.net…"}
             </p>
           ) : (
             <div className="space-y-3">
               {top.map((a) => (
-                <a
+                <Link
                   key={a.slug}
-                  href={a.url}
-                  target="_blank"
-                  rel="noreferrer"
+                  to="/article/$slug"
+                  params={{ slug: a.slug }}
                   className="group flex items-center gap-4 rounded-2xl p-3 glass-card transition-transform active:scale-[0.99]"
                 >
                   <div className="h-20 w-20 flex-shrink-0 overflow-hidden rounded-lg bg-surface-container-high">
@@ -140,7 +139,7 @@ function HomePage() {
                       {a.title}
                     </h4>
                   </div>
-                </a>
+                </Link>
               ))}
             </div>
           )}

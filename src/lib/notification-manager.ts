@@ -5,7 +5,52 @@ export type NotificationSetupResult = {
   message: string;
 };
 
+import { fetchPushKey, registerPush, removePush } from "./actualites.functions";
+
 const WORKER_URL = "/rtcr-notifications-sw.js";
+
+function keyBytes(base64: string) {
+  const padded = (base64 + "=".repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+}
+
+// Abonne le téléphone aux alertes envoyées par le site à chaque article publié.
+export async function subscribeToArticles(): Promise<boolean> {
+  try {
+    if (!("PushManager" in window) || Notification.permission !== "granted") return false;
+    if (!(await registerNotificationWorker())) return false;
+    const registration = await navigator.serviceWorker.ready;
+    const subscription =
+      (await registration.pushManager.getSubscription()) ??
+      (await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: keyBytes(await fetchPushKey()),
+      }));
+    const json = subscription.toJSON();
+    await registerPush({
+      data: {
+        endpoint: subscription.endpoint,
+        keys: { p256dh: json.keys?.p256dh ?? "", auth: json.keys?.auth ?? "" },
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function unsubscribeFromArticles(): Promise<void> {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration("/");
+    const subscription = await registration?.pushManager.getSubscription();
+    if (!subscription) return;
+    const { endpoint } = subscription;
+    await subscription.unsubscribe();
+    await removePush({ data: { endpoint } });
+  } catch {
+    // Le site retire de lui-même les abonnements expirés.
+  }
+}
 
 export function getNotificationPermission(): NotificationPermission | "unsupported" {
   if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
@@ -35,7 +80,7 @@ export async function ensureNotificationPermission(): Promise<NotificationSetupR
 
   let permission = Notification.permission;
   if (permission === "default") permission = await Notification.requestPermission();
-  const workerReady = permission === "granted" ? await registerNotificationWorker() : false;
+  const workerReady = permission === "granted" ? await subscribeToArticles() : false;
 
   return {
     supported: true,
@@ -44,8 +89,8 @@ export async function ensureNotificationPermission(): Promise<NotificationSetupR
     message:
       permission === "granted"
         ? workerReady
-          ? "Notifications activées pour cet appareil."
-          : "Autorisation accordée, mais le service de notifications n'est pas disponible."
+          ? "Alertes activées : vous serez prévenu des nouveaux articles."
+          : "Autorisation accordée, mais l'abonnement aux alertes a échoué. Réessayez."
         : permission === "denied"
           ? "Notifications bloquées par le navigateur."
           : "Autorisation en attente.",

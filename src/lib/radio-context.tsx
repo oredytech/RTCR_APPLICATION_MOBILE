@@ -90,8 +90,31 @@ export function RadioProvider({ children }: { children: ReactNode }) {
     a.volume = volume / 100;
     a.muted = muted;
     audioRef.current = a;
-    const onPlay = () => { setPlaying(true); setLoading(false); };
-    const onPause = () => setPlaying(false);
+    // Commandes sur l'écran verrouillé et dans les notifications du téléphone.
+    const session = "mediaSession" in navigator ? navigator.mediaSession : null;
+    const showControls = () => {
+      if (!session) return;
+      session.metadata = new MediaMetadata({
+        title: "RTCR en direct",
+        artist: "Radio Télévision Communautaire la Référence",
+        album: "96.0 MHz FM",
+        artwork: [
+          { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+        ],
+      });
+      session.setActionHandler("play", () => play());
+      session.setActionHandler("pause", () => {
+        if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+        a.pause();
+      });
+      session.playbackState = "playing";
+    };
+    const onPlay = () => { setPlaying(true); setLoading(false); showControls(); };
+    const onPause = () => {
+      setPlaying(false);
+      if (session) session.playbackState = "paused";
+    };
     const onWaiting = () => setLoading(true);
     const onPlaying = () => { setLoading(false); setError(null); };
     const onStalled = () => {
@@ -129,7 +152,7 @@ export function RadioProvider({ children }: { children: ReactNode }) {
       a.removeEventListener("error", onError);
       audioRef.current = null;
     };
-  }, [scheduleReconnect]);
+  }, [scheduleReconnect, play]);
 
   const pause = useCallback(() => {
     if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);

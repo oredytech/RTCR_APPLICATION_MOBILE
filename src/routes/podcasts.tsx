@@ -110,6 +110,17 @@ function ShowBlock({ show, open, onToggle }: { show: Show; open: boolean; onTogg
               onPlay={(event) => {
                 // Un seul son à la fois : la radio et les autres épisodes s'arrêtent.
                 pause();
+                // L'écran verrouillé montre l'épisode et ne relance plus la radio.
+                if ("mediaSession" in navigator) {
+                  navigator.mediaSession.metadata = new MediaMetadata({
+                    title: episode.title,
+                    artist: show.title,
+                    artwork: [{ src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" }],
+                  });
+                  navigator.mediaSession.setActionHandler("play", null);
+                  navigator.mediaSession.setActionHandler("pause", null);
+                  navigator.mediaSession.playbackState = "playing";
+                }
                 for (const other of document.querySelectorAll("audio")) {
                   if (other !== event.currentTarget) other.pause();
                 }

@@ -5,10 +5,9 @@ export const Route = createFileRoute("/api/rss")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const { getActualites, toRss } = await import(
-          "@/lib/rtcr-scraper.server"
-        );
-        const items = await getActualites();
+        const { getActualitesPage } = await import("@/lib/rtcr-api.server");
+        const { toRss } = await import("@/lib/rss.server");
+        const { items } = await getActualitesPage();
         const appBaseUrl = new URL(request.url).origin;
         return new Response(toRss(items, appBaseUrl), {
           headers: {
