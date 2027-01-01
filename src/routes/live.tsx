@@ -10,6 +10,7 @@ import { rtcrLogoSrc } from "@/lib/assets";
 import { TopBar } from "@/components/TopBar";
 import { useRadio } from "@/lib/radio-context";
 import { useSettings } from "@/lib/settings-context";
+import { chatFetch } from "@/lib/chat-api";
 import { useEffect, useState } from "react";
 
 export const Route = createFileRoute("/live")({
@@ -39,8 +40,7 @@ function LivePage() {
   useEffect(() => {
     const loadCount = async () => {
       try {
-        let res = await fetch("/api/public/chat", { cache: "no-store" });
-        if (!res.ok) res = await fetch("/api/chat", { cache: "no-store" });
+        const res = await chatFetch();
         if (!res.ok) return;
         const data = (await res.json()) as { messages?: Array<{ id: string }> };
         setChatCount(data.messages?.length ?? 0);

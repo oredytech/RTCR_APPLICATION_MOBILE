@@ -53,6 +53,11 @@ function PrivacyPage() {
             lorsque vous désactivez les alertes.
           </p>
 
+          <p>
+            Dans le salon en direct, le nom que vous saisissez et vos messages sont publics.
+            Ils sont enregistrés sur rtcr.net et effacés automatiquement après 48 heures.
+          </p>
+
           <h2 className="pt-2 text-xl font-bold text-on-surface">4. Contenus externes</h2>
           <p>
             Les actualités et le flux audio proviennent de sources tierces

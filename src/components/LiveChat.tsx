@@ -5,29 +5,15 @@ import { Icon } from "./Icon";
 import { useRadio } from "@/lib/radio-context";
 import { AppImage } from "./AppImage";
 import { rtcrLogoSrc } from "@/lib/assets";
+import { chatFetch } from "@/lib/chat-api";
 
 const CHAT_BELL_AUDIO = "/audio/chat-alert.mp3";
 
 type Msg = { id: string; name: string; text: string; ts: number; authorId?: string; senderIp?: string };
 
 const NAME_KEY = "rtcr.livechat.name.v1";
-// `/api/public/*` n'est jamais protégé par l'authentification du site publié.
-const API_URL = "/api/public/chat";
-const LEGACY_API_URL = "/api/chat";
 const POLL_INTERVAL = 4000;
 const MAX = 100;
-
-async function chatFetch(init?: RequestInit): Promise<Response> {
-  const options: RequestInit = { cache: "no-store", ...init };
-  try {
-    const res = await fetch(API_URL, options);
-    if (res.ok) return res;
-    return await fetch(LEGACY_API_URL, options);
-  } catch {
-    return fetch(LEGACY_API_URL, options);
-  }
-}
-
 
 function getBubbleStyle(isMine: boolean) {
   if (isMine) {
