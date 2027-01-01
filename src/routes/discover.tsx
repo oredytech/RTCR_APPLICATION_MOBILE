@@ -1,39 +1,88 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppImage } from "@/components/AppImage";
 import { AppShell } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { fetchActualites } from "@/lib/actualites.functions";
 import { useAds } from "@/lib/rtcr-feeds";
 
-// Publicités en cours ; sans publicité, la carte « Espace annonceur ».
+// Publicités en cours, une à la fois : on glisse au doigt, et elles défilent aussi seules.
+// Sans publicité, la carte « Espace annonceur ».
 function AdBanner() {
   const { data: ads = [] } = useAds();
-  if (ads.length === 0) return <AdvertiserCard />;
+  const track = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(0);
+  const [held, setHeld] = useState(false);
+  const count = ads.length;
+
+  const show = (i: number) => {
+    const el = track.current;
+    el?.scrollTo({ left: i * el.clientWidth, behavior: "smooth" });
+  };
+
+  // Chaque changement (automatique ou au doigt) relance le délai de six secondes.
+  useEffect(() => {
+    if (count < 2 || held) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setTimeout(() => show((index + 1) % count), 6000);
+    return () => window.clearTimeout(timer);
+  }, [index, held, count]);
+
+  if (count === 0) return <AdvertiserCard />;
   return (
-    <div className="space-y-3">
-      {ads.map((ad) => {
-        const Card = ad.lien ? "a" : "div";
-        return (
-          <Card
-            key={ad.image}
-            {...(ad.lien ? { href: ad.lien, target: "_blank", rel: "noopener sponsored" } : {})}
-            className="relative block overflow-hidden rounded-2xl glass-card"
-          >
-            <span className="absolute right-3 top-3 rounded-full bg-black/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-white">
-              Publicité
-            </span>
-            <img src={ad.image} alt={ad.titre} className="max-h-60 w-full object-contain" />
-            {(ad.titre || ad.texte) && (
-              <div className="p-4">
-                <h3 className="font-bold leading-tight">{ad.titre}</h3>
-                {ad.texte && <p className="mt-1 text-sm text-on-surface-variant">{ad.texte}</p>}
-              </div>
-            )}
-          </Card>
-        );
-      })}
+    <div aria-roledescription="carrousel" aria-label="Publicités">
+      <div
+        ref={track}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setIndex(Math.round(el.scrollLeft / el.clientWidth));
+        }}
+        onTouchStart={() => setHeld(true)}
+        onTouchEnd={() => setHeld(false)}
+        onTouchCancel={() => setHeld(false)}
+        className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {ads.map((ad) => {
+          const Card = ad.lien ? "a" : "div";
+          return (
+            <Card
+              key={ad.image}
+              {...(ad.lien ? { href: ad.lien, target: "_blank", rel: "noopener sponsored" } : {})}
+              className="relative block w-full shrink-0 snap-center snap-always overflow-hidden rounded-2xl glass-card"
+            >
+              <span className="absolute right-3 top-3 rounded-full bg-black/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-white">
+                Publicité
+              </span>
+              <img src={ad.image} alt={ad.titre} className="h-48 w-full object-contain" />
+              {(ad.titre || ad.texte) && (
+                <div className="p-4">
+                  <h3 className="font-bold leading-tight">{ad.titre}</h3>
+                  {ad.texte && <p className="mt-1 text-sm text-on-surface-variant">{ad.texte}</p>}
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+      {count > 1 && (
+        <div className="mt-1 flex justify-center">
+          {ads.map((ad, i) => (
+            <button
+              key={ad.image}
+              type="button"
+              onClick={() => show(i)}
+              aria-label={`Publicité ${i + 1} sur ${count}`}
+              aria-current={i === index}
+              className="p-2"
+            >
+              <span
+                className={`block h-2 rounded-full transition-all ${i === index ? "w-5 bg-primary" : "w-2 bg-primary/30"}`}
+              />
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
