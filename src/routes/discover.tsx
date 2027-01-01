@@ -21,11 +21,11 @@ function AdBanner() {
     el?.scrollTo({ left: i * el.clientWidth, behavior: "smooth" });
   };
 
-  // Chaque changement (automatique ou au doigt) relance le délai de six secondes.
+  // Chaque changement (automatique ou au doigt) relance le délai de quinze secondes.
   useEffect(() => {
     if (count < 2 || held) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = window.setTimeout(() => show((index + 1) % count), 6000);
+    const timer = window.setTimeout(() => show((index + 1) % count), 15000);
     return () => window.clearTimeout(timer);
   }, [index, held, count]);
 
